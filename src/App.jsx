@@ -525,10 +525,8 @@ export default function App() {
     ];
 
     const waUrl = `https://wa.me/${String(
-      storeConfig.whatsappNumber
-    ).replace(/[^0-9]/g, '')}?text=${encodeURIComponent(lines.join('
-'))}`;
-
+      storeConfig.whatsappNumber 
+    ).replace(/[^0-9]/g, '')}?text=${encodeURIComponent(lines.join(''))}`;
     setOrderSummary({
       orderId,
       items: [...bag],
