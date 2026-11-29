@@ -192,6 +192,16 @@ function formatPriceDisplay(val) {
   return num > 0 ? `₹${num}` : str;
 }
 
+function buildUpiQrUrl(upiId, payeeName, amount) {
+  const cleanAmount = Math.max(1, Number(amount) || 0);
+  const upiUri = `upi://pay?pa=${encodeURIComponent(
+    upiId
+  )}&pn=${encodeURIComponent(payeeName)}&am=${cleanAmount}&cu=INR`;
+  return `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
+    upiUri
+  )}`;
+}
+
 export default function App() {
   const storeConfig = DEFAULT_STORE_CONFIG;
   const [products, setProducts] = useState(FALLBACK_PRODUCTS);
@@ -203,6 +213,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [paymentMethod, setPaymentMethod] = useState("GPay");
+  const [copiedUpi, setCopiedUpi] = useState(false);
 
   const loadProducts = async () => {
     if (!storeConfig.sheetCsvUrl) return;
@@ -286,6 +297,19 @@ export default function App() {
   }, 0);
 
   const grandTotal = subtotal + shippingCharge;
+  const qrImageUrl = buildUpiQrUrl(
+    storeConfig.upiId,
+    storeConfig.boutiqueName,
+    grandTotal
+  );
+
+  const handleCopyUpi = () => {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(storeConfig.upiId).catch(() => {});
+    }
+    setCopiedUpi(true);
+    setTimeout(() => setCopiedUpi(false), 2000);
+  };
 
   const handleWhatsAppOrder = () => {
     const lines = bag.map((item, i) => {
@@ -298,13 +322,18 @@ export default function App() {
       }`;
     });
 
+    const paymentNote =
+      paymentMethod === "COD"
+        ? `Payment Mode: Cash on Delivery (Shipping: ₹${shippingCharge})`
+        : `Payment Mode: GPay / UPI (UPI ID: ${storeConfig.upiId})`;
+
     const message = [
       `Hello *${storeConfig.boutiqueName}*, I would like to place an order:`,
       ...lines,
-      `Payment Mode: ${paymentMethod}`,
+      paymentNote,
+      `Subtotal: ₹${subtotal}`,
       `Shipping: ₹${shippingCharge}`,
       `Total: ₹${grandTotal}`,
-      `UPI ID: ${storeConfig.upiId}`,
     ].join("\n");
 
     const url = `https://wa.me/${storeConfig.whatsappNumber}?text=${encodeURIComponent(
@@ -649,10 +678,47 @@ export default function App() {
                   </button>
                 </div>
 
+                {paymentMethod === "GPay" ? (
+                  <div className="bg-[#FFF8FA] border border-[#F3D5DE] p-3 rounded-xl text-xs space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="break-all">
+                        <strong>UPI ID:</strong> {storeConfig.upiId}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleCopyUpi}
+                        className="px-2.5 py-1 rounded-md bg-[#673147] text-white text-[11px] font-semibold shrink-0"
+                      >
+                        {copiedUpi ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col items-center justify-center bg-white p-2.5 rounded-lg border border-[#F3D5DE]">
+                      <img
+                        src={qrImageUrl}
+                        alt="UPI Scan QR Code"
+                        className="w-36 h-36 object-contain"
+                      />
+                      <p className="text-[11px] text-[#673147] font-semibold mt-1">
+                        Scan & Pay ₹{grandTotal} ({storeConfig.upiId})
+                      </p>
+                      <p className="text-[10px] text-gray-500">
+                        Payment screenshot-ஐ WhatsApp-ல் அனுப்பவும்
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-[#FFF8FA] border border-[#F3D5DE] p-3 rounded-xl text-xs space-y-1">
+                    <p className="font-semibold text-[#673147]">
+                      Cash on Delivery (COD)
+                    </p>
+                    <p className="text-gray-600">
+                      COD டெலிவரி கட்டணம் ₹100 சேர்க்கப்பட்டுள்ளது. ஆர்டர் உறுதி செய்த பிறகு WhatsApp-ல் உங்கள் முழு முகவரியை அனுப்பவும்.
+                    </p>
+                  </div>
+                )}
+
                 <div className="bg-[#FFF8FA] p-3 rounded-xl text-xs space-y-1">
-                  <p>
-                    <strong>UPI ID:</strong> {storeConfig.upiId}
-                  </p>
                   <p>Subtotal: ₹{subtotal}</p>
                   <p>Shipping: ₹{shippingCharge}</p>
                   <p className="font-bold text-sm text-[#673147]">
