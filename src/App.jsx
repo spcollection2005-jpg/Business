@@ -476,9 +476,9 @@ export default function App() {
   const totalItems = bag.reduce((sum, item) => sum + item.qty, 0);
   const totalAmount = bag.reduce((sum, item) => sum + item.price * item.qty, 0);
 
-  // 1 kg = 2 kurtis, ₹50 per kg; more than 3 kurtis (> 3) = Free Shipping; COD removed
+  // 1 kg = 2 kurtis, ₹50 per kg; more than 2 kurtis (> 2) = Free Shipping; COD removed
   const totalWeightKg = Math.ceil(totalItems / 2);
-  const isFreeShipping = totalItems > 3;
+  const isFreeShipping = totalItems > 2;
   const shippingCharge =
     totalItems === 0 || isFreeShipping ? 0 : totalWeightKg * 50;
   const grandTotal = totalAmount + shippingCharge;
@@ -532,7 +532,7 @@ export default function App() {
       }),
       ``,
       `🧾 *Items Subtotal:* ₹${totalAmount.toLocaleString('en-IN')}`,
-      `🚚 *Shipping Charge (${isFreeShipping ? 'Free Shipping • 4+ pcs' : `${totalWeightKg} kg`}):* ${
+      `🚚 *Shipping Charge (${isFreeShipping ? 'Free Shipping • 2+ pcs' : `${totalWeightKg} kg`}):* ${
         shippingCharge === 0 ? 'FREE' : `₹${shippingCharge.toLocaleString('en-IN')}`
       }`,
       `💰 *Total Amount:* ₹${grandTotal.toLocaleString('en-IN')}`,
@@ -568,7 +568,7 @@ export default function App() {
         </span>
         <span className="hidden sm:inline">•</span>
         <span className="flex items-center gap-1">
-          <Truck className="w-3.5 h-3.5 text-[#E6E6FA]" /> Free Shipping on 4+ Kurtis • Direct WhatsApp Order
+          <Truck className="w-3.5 h-3.5 text-[#E6E6FA]" /> Free Shipping on 2+ Kurtis • Direct WhatsApp Order
         </span>
       </div>
 
@@ -1013,7 +1013,7 @@ export default function App() {
                       </div>
                       <div className="flex items-center justify-between text-xs text-[#673147]/80">
                         <span>
-                          Shipping Charge ({isFreeShipping ? 'Free • 4+ pcs' : `${totalWeightKg} kg @ ₹50/kg`})
+                          Shipping Charge ({isFreeShipping ? 'Free • 2+ pcs' : `${totalWeightKg} kg @ ₹50/kg`})
                         </span>
                         <span>{shippingCharge === 0 ? 'FREE' : `₹${shippingCharge.toLocaleString('en-IN')}`}</span>
                       </div>
