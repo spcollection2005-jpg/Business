@@ -11,6 +11,48 @@ const DEFAULT_STORE_CONFIG = {
 
 const SIZE_LIST = ["M", "L", "XL", "XXL"];
 
+const FALLBACK_PRODUCTS = [
+  {
+    id: 1,
+    Category: "Cotton Sets",
+    Product_Name: "Jaipur Cotton with Dupatta",
+    Fabric_Details: "Pure Cotton",
+    MRP_Price: "₹1,299",
+    Offer_Price: "₹650",
+    Image_URL: "",
+    M_Qty: "1",
+    L_Qty: "2",
+    XL_Qty: "2",
+    XXL_Qty: "3",
+  },
+  {
+    id: 2,
+    Category: "Rayon Sets",
+    Product_Name: "Rayon Embroidery Work",
+    Fabric_Details: "Rayon",
+    MRP_Price: "₹899",
+    Offer_Price: "₹699",
+    Image_URL: "",
+    M_Qty: "1",
+    L_Qty: "2",
+    XL_Qty: "2",
+    XXL_Qty: "3",
+  },
+  {
+    id: 3,
+    Category: "Cotton Sets",
+    Product_Name: "Jaipur Cotton with Dupatta",
+    Fabric_Details: "Cotton",
+    MRP_Price: "₹899",
+    Offer_Price: "₹699",
+    Image_URL: "",
+    M_Qty: "1",
+    L_Qty: "2",
+    XL_Qty: "2",
+    XXL_Qty: "3",
+  },
+];
+
 function normalizeKey(key) {
   return String(key || "")
     .replace(/^\uFEFF/, "")
@@ -76,7 +118,9 @@ function parseCsvText(csvText) {
       return item;
     })
     .filter((row) =>
-      Object.entries(row).some(([k, v]) => k !== "id" && String(v || "").trim() !== "")
+      Object.entries(row).some(
+        ([k, v]) => k !== "id" && String(v || "").trim() !== ""
+      )
     );
 }
 
@@ -150,7 +194,7 @@ function formatPriceDisplay(val) {
 
 export default function App() {
   const storeConfig = DEFAULT_STORE_CONFIG;
-  const [products, setProducts] = useState([]);
+  const [products, setProducts] = useState(FALLBACK_PRODUCTS);
   const [searchQuery, setSearchQuery] = useState("");
   const [wishlist, setWishlist] = useState([]);
   const [bag, setBag] = useState([]);
@@ -169,7 +213,9 @@ export default function App() {
       const res = await fetch(fetchUrl, { cache: "no-store" });
       const text = await res.text();
       const parsed = parseCsvText(text);
-      setProducts(parsed);
+      if (parsed.length > 0) {
+        setProducts(parsed);
+      }
     } catch (err) {
       console.error("Failed to load products:", err);
     } finally {
