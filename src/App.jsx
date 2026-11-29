@@ -11,7 +11,22 @@ const DEFAULT_STORE_CONFIG = {
 
 const SIZE_LIST = ["M", "L", "XL", "XXL"];
 
+function normalizeKey(key) {
+  return String(key || "")
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
 function parseCsvText(csvText) {
+  if (!csvText || typeof csvText !== "string") return [];
+  const trimmedStart = csvText.trimStart().toLowerCase();
+  if (trimmedStart.startsWith("<!doctype") || trimmedStart.startsWith("<html")) {
+    return [];
+  }
+
   const lines = csvText
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -25,7 +40,12 @@ function parseCsvText(csvText) {
     for (let i = 0; i < row.length; i++) {
       const ch = row[i];
       if (ch === '"') {
-        inQuotes = !inQuotes;
+        if (inQuotes && row[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
       } else if (ch === "," && !inQuotes) {
         result.push(current.trim());
         current = "";
@@ -37,47 +57,74 @@ function parseCsvText(csvText) {
     return result;
   };
 
-  const headers = splitRow(lines[0]);
-  return lines.slice(1).map((line, index) => {
-    const cols = splitRow(line);
-    const item = { id: index + 1 };
-    headers.forEach((h, idx) => {
-      item[h] = cols[idx] || "";
-    });
-    return item;
-  });
+  const rawHeaders = splitRow(lines[0]);
+  const normHeaders = rawHeaders.map(normalizeKey);
+
+  return lines
+    .slice(1)
+    .map((line, index) => {
+      const cols = splitRow(line);
+      const item = { id: index + 1 };
+      rawHeaders.forEach((h, idx) => {
+        const val = cols[idx] ?? "";
+        item[h] = val;
+        const nKey = normHeaders[idx];
+        if (nKey) {
+          item[nKey] = val;
+        }
+      });
+      return item;
+    })
+    .filter((row) =>
+      Object.entries(row).some(([k, v]) => k !== "id" && String(v || "").trim() !== "")
+    );
 }
 
 function parseQtyValue(val) {
-  const cleaned = String(val ?? "").replace(/[^\d-]/g, "");
-  if (cleaned === "") return 0;
+  if (val === undefined || val === null) return 0;
+  const str = String(val).trim();
+  if (!str) return 0;
+  const cleaned = str.replace(/[^\d.-]/g, "");
+  if (!cleaned || cleaned === "-" || cleaned === ".") return 0;
   const num = Number(cleaned);
-  return Number.isNaN(num) ? 0 : Math.max(0, num);
+  return Number.isNaN(num) ? 0 : Math.max(0, Math.floor(num));
+}
+
+function getField(product, possibleKeys) {
+  for (const key of possibleKeys) {
+    if (product[key] !== undefined && String(product[key]).trim() !== "") {
+      return String(product[key]).trim();
+    }
+    const norm = normalizeKey(key);
+    if (product[norm] !== undefined && String(product[norm]).trim() !== "") {
+      return String(product[norm]).trim();
+    }
+  }
+  return "";
 }
 
 function getSizeStockMap(product) {
   const map = {};
   SIZE_LIST.forEach((sz) => {
-    const raw =
-      product[`${sz}_Qty`] ??
-      product[`${sz}_Stock`] ??
-      product[`${sz}_Available`] ??
-      product[sz] ??
-      "";
-    if (String(raw).trim() !== "") {
+    const lower = sz.toLowerCase();
+    const raw = getField(product, [
+      `${sz}_Qty`,
+      `${sz} Qty`,
+      `${lower}_qty`,
+      `${lower} qty`,
+      `${lower}qty`,
+      `${sz}_Stock`,
+      `${lower}_stock`,
+      `${sz}_Available`,
+      `${lower}_available`,
+      sz,
+      lower,
+    ]);
+
+    if (raw !== "") {
       map[sz] = parseQtyValue(raw);
     } else {
-      const availableSizesText = String(product.Sizes_Available || "")
-        .split(",")
-        .map((s) => s.trim().toUpperCase());
-      const fallbackTotal = parseQtyValue(
-        product.Quantity_Available ?? product.Stock_Quantity ?? ""
-      );
-      if (availableSizesText.includes(sz)) {
-        map[sz] = fallbackTotal > 0 ? fallbackTotal : 1;
-      } else {
-        map[sz] = 0;
-      }
+      map[sz] = 0;
     }
   });
   return map;
@@ -87,10 +134,18 @@ function getTotalStock(sizeStockMap) {
   return SIZE_LIST.reduce((sum, sz) => sum + (sizeStockMap[sz] || 0), 0);
 }
 
-function parsePriceValue(val) {
+function parsePriceNumber(val) {
   const cleaned = String(val ?? "").replace(/[^\d.]/g, "");
   const num = Number(cleaned);
   return Number.isNaN(num) ? 0 : num;
+}
+
+function formatPriceDisplay(val) {
+  const str = String(val ?? "").trim();
+  if (!str) return "";
+  if (str.startsWith("₹")) return str;
+  const num = parsePriceNumber(str);
+  return num > 0 ? `₹${num}` : str;
 }
 
 export default function App() {
@@ -109,7 +164,9 @@ export default function App() {
     if (!storeConfig.sheetCsvUrl) return;
     setLoading(true);
     try {
-      const res = await fetch(storeConfig.sheetCsvUrl);
+      const sep = storeConfig.sheetCsvUrl.includes("?") ? "&" : "?";
+      const fetchUrl = `${storeConfig.sheetCsvUrl}${sep}_t=${Date.now()}`;
+      const res = await fetch(fetchUrl, { cache: "no-store" });
       const text = await res.text();
       const parsed = parseCsvText(text);
       setProducts(parsed);
@@ -178,18 +235,21 @@ export default function App() {
   const shippingCharge = calculateShipping(totalQty, paymentMethod);
 
   const subtotal = bag.reduce((sum, item) => {
-    const rawPrice = item.Offer_Price || item.MRP_Price || "0";
-    return sum + parsePriceValue(rawPrice) * item.qty;
+    const rawPrice = getField(item, ["Offer_Price", "MRP_Price"]);
+    return sum + parsePriceNumber(rawPrice) * item.qty;
   }, 0);
 
   const grandTotal = subtotal + shippingCharge;
 
   const handleWhatsAppOrder = () => {
     const lines = bag.map((item, i) => {
-      const displayPrice = item.Offer_Price || item.MRP_Price || "";
-      return `${i + 1}. ${item.Product_Name || "Item"} (Size: ${
-        item.selectedSize
-      }) x${item.qty} - ${displayPrice}`;
+      const rawPrice = getField(item, ["Offer_Price", "MRP_Price"]);
+      const displayPrice = formatPriceDisplay(rawPrice);
+      const prodName =
+        getField(item, ["Product_Name", "Name", "Title"]) || "Dress";
+      return `${i + 1}. ${prodName} (Size: ${item.selectedSize}) x${item.qty}${
+        displayPrice ? ` - ${displayPrice}` : ""
+      }`;
     });
 
     const message = [
@@ -209,27 +269,32 @@ export default function App() {
 
   const categories = [
     "All",
-    ...Array.from(new Set(products.map((p) => p.Category).filter(Boolean))),
+    ...Array.from(
+      new Set(
+        products
+          .map((p) => getField(p, ["Category", "Type"]))
+          .filter(Boolean)
+      )
+    ),
   ];
 
   const filteredProducts = products.filter((p) => {
-    const matchesCat =
-      selectedCategory === "All" || p.Category === selectedCategory;
+    const cat = getField(p, ["Category", "Type"]);
+    const matchesCat = selectedCategory === "All" || cat === selectedCategory;
     const q = searchQuery.toLowerCase();
+    const name = getField(p, ["Product_Name", "Name", "Title"]).toLowerCase();
+    const fabric = getField(p, [
+      "Fabric_Details",
+      "Fabric",
+      "Description",
+    ]).toLowerCase();
+    const prodId = getField(p, ["Product_ID", "ID", "SKU"]).toLowerCase();
     const matchesSearch =
       !q ||
-      String(p.Product_Name || "")
-        .toLowerCase()
-        .includes(q) ||
-      String(p.Fabric_Details || "")
-        .toLowerCase()
-        .includes(q) ||
-      String(p.Category || "")
-        .toLowerCase()
-        .includes(q) ||
-      String(p.Product_ID || "")
-        .toLowerCase()
-        .includes(q);
+      name.includes(q) ||
+      fabric.includes(q) ||
+      cat.toLowerCase().includes(q) ||
+      prodId.includes(q);
     return matchesCat && matchesSearch;
   });
 
@@ -323,6 +388,26 @@ export default function App() {
 
             const activeSizeQty = activeSize ? stockMap[activeSize] || 0 : 0;
 
+            const imageUrl = getField(product, [
+              "Image_URL",
+              "Image URL",
+              "Image",
+              "Photo_URL",
+            ]);
+            const categoryText = getField(product, ["Category", "Type"]);
+            const productName = getField(product, [
+              "Product_Name",
+              "Name",
+              "Title",
+            ]);
+            const fabricDetails = getField(product, [
+              "Fabric_Details",
+              "Fabric",
+              "Description",
+            ]);
+            const offerPrice = getField(product, ["Offer_Price", "Offer Price"]);
+            const mrpPrice = getField(product, ["MRP_Price", "MRP Price", "MRP"]);
+
             return (
               <div
                 key={product.id}
@@ -330,10 +415,10 @@ export default function App() {
               >
                 <div>
                   <div className="relative aspect-[3/4] bg-[#FDF2F6]">
-                    {product.Image_URL ? (
+                    {imageUrl ? (
                       <img
-                        src={product.Image_URL}
-                        alt={product.Product_Name || "Dress"}
+                        src={imageUrl}
+                        alt={productName || "Dress"}
                         className={`w-full h-full object-cover ${
                           !isAnyInStock ? "opacity-60" : ""
                         }`}
@@ -368,15 +453,19 @@ export default function App() {
                   </div>
 
                   <div className="p-3">
-                    <p className="text-[11px] text-[#8E5A6E]">
-                      {product.Category}
-                    </p>
+                    {categoryText && (
+                      <p className="text-[11px] text-[#8E5A6E]">
+                        {categoryText}
+                      </p>
+                    )}
                     <h3 className="font-semibold text-sm line-clamp-1">
-                      {product.Product_Name}
+                      {productName || `Item #${product.id}`}
                     </h3>
-                    <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">
-                      {product.Fabric_Details}
-                    </p>
+                    {fabricDetails && (
+                      <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">
+                        {fabricDetails}
+                      </p>
+                    )}
 
                     <div className="grid grid-cols-2 gap-1.5 mt-2.5">
                       {SIZE_LIST.map((sz) => {
@@ -406,11 +495,11 @@ export default function App() {
 
                     <div className="flex items-center gap-2 mt-2.5">
                       <span className="font-bold text-sm text-[#673147]">
-                        {product.Offer_Price || product.MRP_Price}
+                        {formatPriceDisplay(offerPrice || mrpPrice)}
                       </span>
-                      {product.Offer_Price && product.MRP_Price && (
+                      {offerPrice && mrpPrice && (
                         <span className="text-xs line-through text-gray-400">
-                          {product.MRP_Price}
+                          {formatPriceDisplay(mrpPrice)}
                         </span>
                       )}
                     </div>
@@ -454,27 +543,35 @@ export default function App() {
                 <p className="text-sm text-gray-500">Your bag is empty.</p>
               ) : (
                 <div className="space-y-3">
-                  {bag.map((item, idx) => (
-                    <div
-                      key={`${item.id}-${item.selectedSize}-${idx}`}
-                      className="flex items-center justify-between border-b pb-2 text-sm"
-                    >
-                      <div>
-                        <p className="font-semibold">{item.Product_Name}</p>
-                        <p className="text-xs text-gray-500">
-                          Size: {item.selectedSize} | Qty: {item.qty} ×{" "}
-                          {item.Offer_Price || item.MRP_Price}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeFromBag(idx)}
-                        className="text-xs text-red-600"
+                  {bag.map((item, idx) => {
+                    const itemName =
+                      getField(item, ["Product_Name", "Name", "Title"]) ||
+                      "Dress";
+                    const itemPrice = formatPriceDisplay(
+                      getField(item, ["Offer_Price", "MRP_Price"])
+                    );
+                    return (
+                      <div
+                        key={`${item.id}-${item.selectedSize}-${idx}`}
+                        className="flex items-center justify-between border-b pb-2 text-sm"
                       >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
+                        <div>
+                          <p className="font-semibold">{itemName}</p>
+                          <p className="text-xs text-gray-500">
+                            Size: {item.selectedSize} | Qty: {item.qty}
+                            {itemPrice ? ` × ${itemPrice}` : ""}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeFromBag(idx)}
+                          className="text-xs text-red-600"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
