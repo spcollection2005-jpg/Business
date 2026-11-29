@@ -165,11 +165,7 @@ function getSizeStockMap(product) {
       lower,
     ]);
 
-    if (raw !== "") {
-      map[sz] = parseQtyValue(raw);
-    } else {
-      map[sz] = 0;
-    }
+    map[sz] = raw !== "" ? parseQtyValue(raw) : 0;
   });
   return map;
 }
@@ -226,6 +222,7 @@ export default function App() {
       const parsed = parseCsvText(text);
       if (parsed.length > 0) {
         setProducts(parsed);
+        setSelectedSizes({});
       }
     } catch (err) {
       console.error("Failed to load products:", err);
