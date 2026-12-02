@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 
 const STORE_NAME = "எஸ்பி கலெக்ஷன்";
 const WHATSAPP_NUMBER = "918883167626"; // உங்க WhatsApp நம்பரை மாத்திக்கோங்க
-const SHEET_CSV_URL = ""; // Google Sheet Published CSV URL https://docs.google.com/spreadsheets/d/e/2PACX-1vSfKlmjUe5AXj58XBr3KH-YJF3pelkbLnel2ljvk0UghsRh1UgyoeZx_M8YhRm8WzMv22yEpdO-5yke/pub?output=csv
+const SHEET_CSV_URL = ""; // Google Sheet Published CSV URl https://docs.google.com/spreadsheets/d/e/2PACX-1vRj5rxNTOm026mXNU_DZmJt8UHtj3uTwdPY_p5DpO6fUjgYfHGyRgfkkABAUxlPVgq1uTaRcpGWuO4X/pub?output=csv
 
 const INITIAL_PRODUCTS = [
   {
